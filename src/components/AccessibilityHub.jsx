@@ -1,11 +1,68 @@
 import { useEffect, useState } from 'react';
 
+const a11yLabels = {
+  es: {
+    lowVisionOn: '👁️ Tema Baja Visión (ON)',
+    lowVisionOff: '🎨 Tema Baja Visión',
+    proTheme: '💼 Tema Profesional',
+    listenStart: '🔊 Escuchar Pantalla',
+    listenStop: '⏹️ Detener Lectura',
+    liveCaptions: '💬 Subtítulos en vivo:',
+    noSpeech: 'Tu navegador no soporta síntesis de voz.',
+  },
+  en: {
+    lowVisionOn: '👁️ Low Vision Theme (ON)',
+    lowVisionOff: '🎨 Low Vision Theme',
+    proTheme: '💼 Professional Theme',
+    listenStart: '🔊 Listen on Screen',
+    listenStop: '⏹️ Stop Listening',
+    liveCaptions: '💬 Live Subtitles:',
+    noSpeech: 'Your browser does not support text-to-speech.',
+  },
+  pt: {
+    lowVisionOn: '👁️ Tema Baixa Visão (ON)',
+    lowVisionOff: '🎨 Tema Baixa Visão',
+    proTheme: '💼 Tema Profissional',
+    listenStart: '🔊 Ouvir na Tela',
+    listenStop: '⏹️ Parar Leitura',
+    liveCaptions: '💬 Legendas ao vivo:',
+    noSpeech: 'Seu navegador não suporta síntese de voz.',
+  },
+  it: {
+    lowVisionOn: '👁️ Tema Ipovedenti (ON)',
+    lowVisionOff: '🎨 Tema Ipovedenti',
+    proTheme: '💼 Tema Professionale',
+    listenStart: '🔊 Ascolta sullo Schermo',
+    listenStop: '⏹️ Ferma Lettura',
+    liveCaptions: '💬 Sottotitoli dal vivo:',
+    noSpeech: 'Il tuo browser non supporta la sintesi vocale.',
+  },
+  fr: {
+    lowVisionOn: '👁️ Thème Basse Vision (ON)',
+    lowVisionOff: '🎨 Thème Basse Vision',
+    proTheme: '💼 Thème Professionnel',
+    listenStart: "🔊 Écouter l'Écran",
+    listenStop: '⏹️ Arrêter la Lecture',
+    liveCaptions: '💬 Sous-titres en direct :',
+    noSpeech: 'Votre navigateur ne supporte pas la synthèse vocale.',
+  },
+  de: {
+    lowVisionOn: '👁️ Sehbehinderten-Design (AN)',
+    lowVisionOff: '🎨 Sehbehinderten-Design',
+    proTheme: '💼 Professionelles Design',
+    listenStart: '🔊 Bildschirm Vorlesen',
+    listenStop: '⏹️ Vorlesen Stoppen',
+    liveCaptions: '💬 Live-Untertitel:',
+    noSpeech: 'Ihr Browser unterstützt keine Sprachausgabe.',
+  },
+};
+
 export function dispararVibracion(tipo = 'info') {
   if (typeof navigator === 'undefined' || !('vibrate' in navigator)) return;
   const patrones = {
-    info: [80],                  // Toque corto: cambio de paso o idioma
-    exito: [120, 60, 120],       // Doble pulso: certificado validado o firmado en Solana
-    alerta: [250, 100, 250, 100, 250], // Triple pulso largo: documento alterado / error
+    info: [80],
+    exito: [120, 60, 120],
+    alerta: [250, 100, 250, 100, 250],
   };
   navigator.vibrate(patrones[tipo] || patrones.info);
 }
@@ -16,30 +73,30 @@ export default function AccessibilityHub({
   modoBajaVision,
   onToggleBajaVision,
   estadoSistema,
-  tipoEstado = 'info', // 'info' | 'exito' | 'alerta'
+  tipoEstado = 'info',
   obtenerTextoPantalla,
 }) {
+  const labels = a11yLabels[idioma] || a11yLabels.es;
   const [leyendo, setLeyendo] = useState(false);
   const [subtituloEnVivo, setSubtituloEnVivo] = useState('');
   const [escalaFuente, setEscalaFuente] = useState(100);
 
-  // Escalado de tipografía para Baja Visión (100% a 130%)
   useEffect(() => {
     document.documentElement.style.fontSize = `${escalaFuente}%`;
   }, [escalaFuente]);
 
-  // Detener voz si cambia el estado o se desmonta
+  // Detiene la voz y limpia subtítulos si el usuario cambia de idioma
   useEffect(() => {
-    return () => {
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
-    };
-  }, []);
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    setLeyendo(false);
+    setSubtituloEnVivo('');
+  }, [idioma]);
 
   function manejarLecturaYSubtitulos() {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      setSubtituloEnVivo('Tu navegador no soporta síntesis de voz, pero puedes leer este panel.');
+      setSubtituloEnVivo(labels.noSpeech);
       return;
     }
 
@@ -56,15 +113,16 @@ export default function AccessibilityHub({
     utterance.lang = speechLang;
     utterance.rate = 0.95;
 
-    // Actualiza la transcripción visual palabra por palabra / frase mientras habla
     utterance.onboundary = (event) => {
-      const fragmento = texto.slice(event.charIndex, event.charIndex + 110);
-      setSubtituloEnVivo(fragmento + (texto.length > event.charIndex + 110 ? '...' : ''));
+      const fragmento = texto.slice(event.charIndex, event.charIndex + 115);
+      setSubtituloEnVivo(
+        fragmento + (texto.length > event.charIndex + 115 ? '...' : '')
+      );
     };
 
     utterance.onstart = () => {
       setLeyendo(true);
-      setSubtituloEnVivo(texto.slice(0, 110) + (texto.length > 110 ? '...' : ''));
+      setSubtituloEnVivo(texto.slice(0, 115) + (texto.length > 115 ? '...' : ''));
       dispararVibracion('info');
     };
 
@@ -89,7 +147,7 @@ export default function AccessibilityHub({
 
   return (
     <section
-      aria-label="Centro de Accesibilidad Universal"
+      aria-label="Universal Accessibility Hub"
       style={{
         marginTop: '10px',
         padding: '12px',
@@ -100,7 +158,6 @@ export default function AccessibilityHub({
         gap: '10px',
       }}
     >
-      {/* Fila 1: Controles de Discapacidad Visual y Baja Visión */}
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
         <button
           type="button"
@@ -111,7 +168,7 @@ export default function AccessibilityHub({
           }}
           aria-pressed={modoBajaVision}
         >
-          {modoBajaVision ? '👁️ Alto Contraste ON' : '🎨 Vista Baja Visión'}
+          {modoBajaVision ? labels.proTheme : labels.lowVisionOff}
         </button>
 
         <button
@@ -121,7 +178,7 @@ export default function AccessibilityHub({
             setEscalaFuente((prev) => Math.min(prev + 10, 130));
             dispararVibracion('info');
           }}
-          aria-label="Aumentar tamaño de letra"
+          aria-label="Increase font size"
         >
           🔍 A+
         </button>
@@ -133,7 +190,7 @@ export default function AccessibilityHub({
             setEscalaFuente(100);
             dispararVibracion('info');
           }}
-          aria-label="Restablecer tamaño de letra"
+          aria-label="Reset font size"
         >
           ↺ 100%
         </button>
@@ -144,11 +201,11 @@ export default function AccessibilityHub({
           onClick={manejarLecturaYSubtitulos}
           aria-pressed={leyendo}
         >
-          {leyendo ? '⏹️ Detener Voz y Subtítulos' : '🔊 Escuchar + Subtítulos'}
+          {leyendo ? labels.listenStop : labels.listenStart}
         </button>
       </div>
 
-      {/* Fila 2: Banner Visual Persistente (Hipoacusia / Sordera / No hablantes) */}
+      {/* Banner Visual Persistente (Hipoacusia / Deaf & HoH) */}
       <div
         role="status"
         aria-live="polite"
@@ -171,7 +228,7 @@ export default function AccessibilityHub({
         <span>{estadoSistema}</span>
       </div>
 
-      {/* Fila 3: Transcripción Visual / Subtítulos en Vivo (cuando Escuchar está activo) */}
+      {/* Subtítulos / Transcripción en Vivo en el idioma activo */}
       {subtituloEnVivo && (
         <div
           aria-live="off"
@@ -185,7 +242,7 @@ export default function AccessibilityHub({
             letterSpacing: '0.3px',
           }}
         >
-          💬 <strong>Subtítulos en vivo:</strong> {subtituloEnVivo}
+          <strong>{labels.liveCaptions}</strong> {subtituloEnVivo}
         </div>
       )}
     </section>
