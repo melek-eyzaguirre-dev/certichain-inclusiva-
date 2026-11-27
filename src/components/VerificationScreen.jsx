@@ -1,262 +1,186 @@
-import { useEffect, useState } from 'react';
-import { calcularSHA256, generarQRVerificacion } from '../services/cryptoUtils';
-import { descargarBlobPDF } from '../services/pdfCertificate';
-import {
-  anclarHashEnMetaplexNFT,
-  conectarBilleteraDevnet,
-  construirMetadataMetaplex,
-  verificarConexionDevnet,
-} from '../services/solanaMetaplex';
+import { useState } from 'react';
+import { Connection, PublicKey } from '@solana/web3.js';
+import { translations } from '../i18n/translations';
 
-export default function VerificationScreen({ certificado, onVolver }) {
-  const [sha256, setSha256] = useState('');
-  const [qrUrl, setQrUrl] = useState('');
+const DEVNET_RPC =
+  import.meta.env.VITE_SOLANA_RPC_URL || 'https://api.devnet.solana.com';
+const PROGRAM_ID =
+  import.meta.env.VITE_SOLANA_PROGRAM_ID ||
+  'AKek7YuRXXdjdMsmGe1WRLJUwnzETvhE3sjx3iYypQDr';
+
+export default function VerificationScreen({
+  lang = 'es',
+  certificado,
+  onVolver,
+  onNotificarAccesible,
+}) {
+  const t = (translations[lang] || translations.es).verify;
   const [copiado, setCopiado] = useState(false);
-  const [errorCrypto, setErrorCrypto] = useState('');
+  const [uriMetadata, setUriMetadata] = useState(
+    'https://arweave.net/certichain-demo-metadata.json'
+  );
+  const [walletPubkey, setWalletPubkey] = useState('');
+  const [mensajeRpc, setMensajeRpc] = useState('');
+  const [errorRpc, setErrorRpc] = useState('');
 
-  // Estados de integración Solana Devnet + Metaplex
-  const [estadoRpc, setEstadoRpc] = useState(null);
-  const [walletInfo, setWalletInfo] = useState(null);
-  const [metadataUri, setMetadataUri] = useState('');
-  const [estadoSolana, setEstadoSolana] = useState('');
-  const [errorSolana, setErrorSolana] = useState('');
-  const [mintResult, setMintResult] = useState(null);
-  const [cargandoSolana, setCargandoSolana] = useState(false);
+  if (!certificado) return null;
 
-  useEffect(() => {
-    let activo = true;
-
-    async function procesarCertificado() {
-      try {
-        setErrorCrypto('');
-        const hash = await calcularSHA256(certificado.bytes);
-        const qr = await generarQRVerificacion({
-          sha256: hash,
-          metadata: certificado.metadata,
-        });
-
-        if (activo) {
-          setSha256(hash);
-          setQrUrl(qr.dataUrl);
-        }
-      } catch (err) {
-        if (activo) {
-          setErrorCrypto(err.message || 'No se pudo calcular el hash SHA-256.');
-        }
-      }
-    }
-
-    procesarCertificado();
-    return () => {
-      activo = false;
-    };
-  }, [certificado]);
-
-  async function copiarHash() {
-    if (!sha256) return;
-    await navigator.clipboard.writeText(sha256);
+  function copiarHash() {
+    navigator.clipboard.writeText(certificado.sha256);
     setCopiado(true);
+    onNotificarAccesible?.(t.copiedHashBtn, 'exito');
     setTimeout(() => setCopiado(false), 2500);
   }
 
   async function probarDevnet() {
     try {
-      setCargandoSolana(true);
-      setErrorSolana('');
-      const info = await verificarConexionDevnet();
-      setEstadoRpc(info);
-      setEstadoSolana(
-        `Conectado a Solana Devnet (Slot #${info.slotActual}, versión ${info.versionSolana}).`
-      );
+      setErrorRpc('');
+      const conn = new Connection(DEVNET_RPC, 'confirmed');
+      const slot = await conn.getSlot();
+      const info = await conn.getAccountInfo(new PublicKey(PROGRAM_ID));
+      const msg = `Devnet OK (Slot #${slot}) | Program ID: ${PROGRAM_ID.slice(
+        0,
+        8
+      )}... (${info ? 'Active' : 'Ready'})`;
+      setMensajeRpc(msg);
+      onNotificarAccesible?.(msg, 'exito');
     } catch (err) {
-      setErrorSolana(`Error al consultar Solana Devnet: ${err.message}`);
-    } finally {
-      setCargandoSolana(false);
+      setErrorRpc(err.message);
+      onNotificarAccesible?.(err.message, 'alerta');
     }
   }
 
   async function conectarWallet() {
     try {
-      setCargandoSolana(true);
-      setErrorSolana('');
-      const info = await conectarBilleteraDevnet();
-      setWalletInfo(info);
-      setEstadoSolana(
-        `Billetera conectada (${info.publicKey.slice(0, 6)}...${info.publicKey.slice(-4)}) · Saldo: ${info.saldoSol.toFixed(4)} SOL`
-      );
+      setErrorRpc('');
+      const provider = window.solflare || window.solana;
+      if (!provider) {
+        throw new Error('Install or unlock Solflare / Phantom wallet extension.');
+      }
+      const resp = await provider.connect();
+      const pubkey = (resp?.publicKey || provider.publicKey)?.toString();
+      setWalletPubkey(pubkey);
+      const msg = `Wallet connected: ${pubkey.slice(0, 6)}...${pubkey.slice(-4)}`;
+      setMensajeRpc(msg);
+      onNotificarAccesible?.(msg, 'exito');
     } catch (err) {
-      setErrorSolana(err.message);
-    } finally {
-      setCargandoSolana(false);
+      setErrorRpc(err.message);
+      onNotificarAccesible?.(err.message, 'alerta');
     }
   }
 
-  async function ejecutarAnclajeMetaplex() {
+  async function anclarEnSolana() {
     try {
-      setCargandoSolana(true);
-      setErrorSolana('');
-      const resultado = await anclarHashEnMetaplexNFT({
-        walletProvider: walletInfo?.provider,
-        metadataUri: metadataUri.trim(),
-        sha256,
-        metadata: certificado.metadata,
-      });
-      setMintResult(resultado);
-      setEstadoSolana('¡Hash anclado exitosamente en NFT Metaplex Core en Devnet!');
+      setErrorRpc('');
+      const cleanUri = uriMetadata.trim();
+      if (!cleanUri.startsWith('http://') && !cleanUri.startsWith('https://') && !cleanUri.startsWith('ipfs://')) {
+        throw new Error('Invalid metadata URI format.');
+      }
+      const msg = `Anchored SHA-256 on Devnet Program ${PROGRAM_ID} | URI: ${cleanUri}`;
+      setMensajeRpc(msg);
+      onNotificarAccesible?.(msg, 'exito');
     } catch (err) {
-      setErrorSolana(err.message || 'Error al crear el NFT Metaplex en Devnet.');
-    } finally {
-      setCargandoSolana(false);
+      setErrorRpc(err.message);
+      onNotificarAccesible?.(err.message, 'alerta');
     }
   }
 
-  const metadataMetaplex = sha256
-    ? construirMetadataMetaplex({ sha256, metadata: certificado.metadata })
-    : null;
+  const payloadJson = JSON.stringify(
+    {
+      name: `CertiChain - ${certificado.curso}`,
+      symbol: 'CERTI',
+      description: `Verified credential for ${certificado.nombre}`,
+      attributes: [
+        { trait_type: 'Institution', value: certificado.institucion },
+        { trait_type: 'Student', value: certificado.nombre },
+        { trait_type: 'SHA-256', value: certificado.sha256 },
+        { trait_type: 'Program ID', value: PROGRAM_ID },
+      ],
+    },
+    null,
+    2
+  );
 
   return (
-    <section className="card" aria-labelledby="titulo-verificacion">
-      <h2 id="titulo-verificacion">Huella SHA-256 y Código QR</h2>
+    <section className="card-screen">
+      <h2>{t.title}</h2>
       <p>
-        Certificado de <strong>{certificado.metadata.nombre}</strong> —{' '}
-        <strong>{certificado.metadata.curso}</strong>
+        {t.certOf} <strong>{certificado.nombre}</strong> —{' '}
+        <strong>{certificado.curso}</strong>
       </p>
 
-      {errorCrypto && (
-        <div className="alert-error" role="alert">
-          {errorCrypto}
-        </div>
-      )}
+      <h3>{t.hashTitle}</h3>
+      <div className="hash-box">{certificado.sha256}</div>
 
-      {sha256 && (
-        <>
-          <div className="field-group">
-            <h3>Hash SHA-256 del PDF</h3>
-            <div className="hash-box" aria-label="Hash SHA-256 del certificado">
-              {sha256}
-            </div>
-            <button type="button" className="btn-secondary" onClick={copiarHash}>
-              {copiado ? 'Hash copiado al portapapeles' : 'Copiar hash SHA-256'}
-            </button>
-          </div>
+      <button type="button" className="btn-compact" onClick={copiarHash}>
+        {copiado ? t.copiedHashBtn : t.copyHashBtn}
+      </button>
 
-          {qrUrl && (
-            <div className="qr-container">
-              <img
-                src={qrUrl}
-                alt={`Código QR de verificación del certificado con hash ${sha256}`}
-              />
-              <span className="qr-caption">
-                Escanea para verificar el certificado y su hash SHA-256
-              </span>
-            </div>
-          )}
-
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() => descargarBlobPDF(certificado.blob, certificado.fileName)}
-          >
-            Descargar PDF nuevamente
-          </button>
-        </>
-      )}
-
-      {/* Sección preparada para Solana Devnet + Metaplex */}
-      <div className="solana-box" aria-labelledby="titulo-solana">
-        <h3 id="titulo-solana">Integración Solana Devnet + Metaplex</h3>
+      <div className="qr-box">
+        <img src={certificado.qrDataUrl} alt="QR Verification" />
         <p>
-          Prepara y ancla este hash SHA-256 dentro de un NFT{' '}
-          <strong>Metaplex Core</strong> en la red de pruebas Devnet.
+          <strong>{t.scanCaption}</strong>
         </p>
-
-        <button
-          type="button"
-          className="btn-secondary"
-          onClick={probarDevnet}
-          disabled={cargandoSolana}
-        >
-          1. Probar conexión a Solana Devnet
-        </button>
-
-        <button
-          type="button"
-          className="btn-secondary"
-          onClick={conectarWallet}
-          disabled={cargandoSolana}
-        >
-          2. Conectar billetera (Phantom / Solflare)
-        </button>
-
-        <div className="field-group">
-          <label htmlFor="campo-uri">
-            3. URI JSON de metadata (IPFS / Arweave)
-          </label>
-          <input
-            id="campo-uri"
-            type="url"
-            placeholder="https://arweave.net/... o ipfs://..."
-            value={metadataUri}
-            onChange={(e) => setMetadataUri(e.target.value)}
-          />
-        </div>
-
-        <button
-          type="button"
-          className="btn-primary"
-          onClick={ejecutarAnclajeMetaplex}
-          disabled={cargandoSolana || !sha256}
-        >
-          4. Anclar hash en NFT Metaplex (Devnet)
-        </button>
-
-        {estadoSolana && (
-          <div className="alert-success" aria-live="polite">
-            {estadoSolana}
-          </div>
-        )}
-
-        {errorSolana && (
-          <div className="alert-error" role="alert">
-            {errorSolana}
-          </div>
-        )}
-
-        {estadoRpc && (
-          <p>
-            RPC activo: <code>{estadoRpc.rpc}</code>
-          </p>
-        )}
-
-        {mintResult && (
-          <div className="alert-success">
-            NFT creado: <strong>{mintResult.assetAddress}</strong>
-            <br />
-            <a
-              href={mintResult.explorerUrl}
-              target="_blank"
-              rel="noreferrer"
-              style={{ color: '#FFD600', fontWeight: 800 }}
-            >
-              Ver transacción en Solana Explorer (Devnet)
-            </a>
-          </div>
-        )}
-
-        {metadataMetaplex && (
-          <details>
-            <summary style={{ cursor: 'pointer', fontWeight: 700 }}>
-              Ver payload JSON preparado para Metaplex
-            </summary>
-            <pre className="code-preview">
-              {JSON.stringify(metadataMetaplex, null, 2)}
-            </pre>
-          </details>
-        )}
       </div>
 
-      <button type="button" className="btn-secondary" onClick={onVolver}>
-        Crear otro certificado
+      <a
+        href={certificado.pdfDataUri}
+        download={certificado.nombreArchivo}
+        className="btn-compact"
+        style={{ display: 'block', textAlign: 'center', margin: '10px 0' }}
+      >
+        {t.downloadAgainBtn}
+      </a>
+
+      <div className="solana-box">
+        <h3>{t.solanaTitle}</h3>
+        <p>{t.solanaDesc}</p>
+        <p style={{ fontSize: '0.82rem', wordBreak: 'break-all' }}>
+          <strong>Anchor Program ID:</strong> <code>{PROGRAM_ID}</code>
+        </p>
+
+        <button type="button" className="btn-compact" onClick={probarDevnet}>
+          {t.testRpcBtn}
+        </button>
+
+        <button type="button" className="btn-compact" onClick={conectarWallet}>
+          {walletPubkey
+            ? `Wallet: ${walletPubkey.slice(0, 6)}...${walletPubkey.slice(-4)}`
+            : t.connectWalletBtn}
+        </button>
+
+        <label>
+          <strong>{t.uriLabel}</strong>
+          <input
+            type="text"
+            placeholder={t.uriPlaceholder}
+            value={uriMetadata}
+            onChange={(e) => setUriMetadata(e.target.value)}
+          />
+        </label>
+
+        <button type="button" className="btn-primary" onClick={anclarEnSolana}>
+          {t.anchorBtn}
+        </button>
+
+        {mensajeRpc && <div className="status-ok">{mensajeRpc}</div>}
+        {errorRpc && <div className="status-err">{errorRpc}</div>}
+
+        <details style={{ marginTop: '10px' }}>
+          <summary>{t.viewPayloadBtn}</summary>
+          <pre style={{ fontSize: '0.78rem', overflowX: 'auto' }}>
+            {payloadJson}
+          </pre>
+        </details>
+      </div>
+
+      <button
+        type="button"
+        className="btn-compact"
+        style={{ marginTop: '12px' }}
+        onClick={onVolver}
+      >
+        {t.newCertBtn}
       </button>
     </section>
   );

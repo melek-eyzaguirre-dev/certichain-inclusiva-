@@ -1,275 +1,145 @@
 import { useState } from 'react';
-import {
-  descargarBlobPDF,
-  generarCertificadoPDF,
-} from '../services/pdfCertificate';
+import { jsPDF } from 'jspdf';
+import QRCode from 'qrcode';
+import { translations } from '../i18n/translations';
+
+async function calcularSha256Buffer(arrayBuffer) {
+  const hashBuffer = await crypto.subtle.digest('SHA-256', arrayBuffer);
+  return Array.from(new Uint8Array(hashBuffer))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
 
 export default function CertificateFormScreen({
+  lang = 'es',
   sesion,
   onCertificadoGenerado,
 }) {
-  // 'emitir' = Institución crea PDF | 'blindar' = Alumno sube título ya obtenido + link
-  const [modoOperacion, setModoOperacion] = useState('emitir');
-
-  const [nombre, setNombre] = useState('');
-  const [curso, setCurso] = useState('');
+  const t = (translations[lang] || translations.es).form;
+  const [modo, setModo] = useState('nuevo');
+  const [nombre, setNombre] = useState('Melek Eyzaguirre Arenas');
+  const [curso, setCurso] = useState('Blockchain con Solana');
   const [urlOrigen, setUrlOrigen] = useState('');
-  const [archivoExterno, setArchivoExterno] = useState(null);
 
-  const [error, setError] = useState('');
-  const [certificadoListo, setCertificadoListo] = useState(null);
-
-  function vibrarConfirmacion() {
-    if (typeof navigator !== 'undefined' && navigator.vibrate) {
-      navigator.vibrate([150, 80, 150]);
-    }
-  }
-
-  function manejarSeleccionArchivo(e) {
-    const file = e.target.files?.[0];
-    if (!file) {
-      setArchivoExterno(null);
-      return;
-    }
-    setError('');
-    setArchivoExterno(file);
-  }
-
-  async function manejarProcesamiento(e) {
+  async function generarCertificado(e) {
     e.preventDefault();
-    setError('');
+    const id = `CERT-${Date.now().toString(36).toUpperCase()}`;
+    const fecha = new Date().toLocaleDateString('es-CL');
+    const institucion = sesion?.institucion || 'Institución';
 
-    if (nombre.trim().length < 3) {
-      setError('Escribe el nombre completo del titular (mínimo 3 letras).');
-      return;
-    }
-    if (curso.trim().length < 3) {
-      setError('Escribe el título del curso o carrera (mínimo 3 letras).');
-      return;
-    }
+    const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+    doc.setFontSize(24);
+    doc.text(institucion.toUpperCase(), 148, 40, { align: 'center' });
+    doc.setFontSize(18);
+    doc.text(nombre, 148, 75, { align: 'center' });
+    doc.setFontSize(15);
+    doc.text(curso, 148, 95, { align: 'center' });
+    doc.setFontSize(11);
+    doc.text(`ID: ${id} | Date: ${fecha}`, 148, 115, { align: 'center' });
 
-    // MODO 1: La institución emite un certificado nuevo
-    if (modoOperacion === 'emitir') {
-      const certificado = generarCertificadoPDF({
-        nombre,
-        curso,
-        emisor: sesion.institucion || sesion.usuario,
-      });
+    const pdfBuffer = doc.output('arraybuffer');
+    const sha256 = await calcularSha256Buffer(pdfBuffer);
 
-      if (urlOrigen.trim()) {
-        certificado.metadata.urlOrigen = urlOrigen.trim();
-      }
-      certificado.metadata.tipoRegistro = 'Emisión Oficial Nueva';
+    const baseUrl =
+      typeof window !== 'undefined'
+        ? `${window.location.origin}${window.location.pathname}`
+        : 'https://certichain.jufeyzar.cl/';
 
-      descargarBlobPDF(certificado.blob, certificado.fileName);
-      vibrarConfirmacion();
-      setCertificadoListo(certificado);
-      return;
-    }
+    const verifyUrl = `${baseUrl}?modo=verificar&id=${encodeURIComponent(
+      id
+    )}&institucion=${encodeURIComponent(
+      institucion
+    )}&nombre=${encodeURIComponent(nombre)}&curso=${encodeURIComponent(
+      curso
+    )}&fecha=${encodeURIComponent(fecha)}&sha256=${sha256}&lang=${lang}`;
 
-    // MODO 2: El alumno blinda un certificado ya obtenido (PDF o imagen + link)
-    if (!archivoExterno) {
-      setError(
-        'Por favor, selecciona el archivo PDF o imagen de tu certificado existente.'
-      );
-      return;
-    }
-    if (!urlOrigen.trim() || !urlOrigen.trim().startsWith('http')) {
-      setError(
-        'Pega el enlace oficial de tu certificado (debe empezar con https://).'
-      );
-      return;
-    }
+    const qrDataUrl = await QRCode.toDataURL(verifyUrl, { width: 260, margin: 1 });
+    doc.addImage(qrDataUrl, 'PNG', 123, 128, 50, 50);
 
-    try {
-      const arrayBuffer = await archivoExterno.arrayBuffer();
-      const bytes = new Uint8Array(arrayBuffer);
-      const idCertificado = `EXT-${Date.now().toString(36).toUpperCase()}`;
+    const finalBuffer = doc.output('arraybuffer');
+    const finalSha256 = await calcularSha256Buffer(finalBuffer);
 
-      const certificadoExistente = {
-        blob: archivoExterno,
-        bytes,
-        fileName: archivoExterno.name,
-        metadata: {
-          idCertificado,
-          nombre: nombre.trim(),
-          curso: curso.trim(),
-          emisor: sesion.institucion || sesion.usuario,
-          urlOrigen: urlOrigen.trim(),
-          tipoRegistro: 'Blindaje de Título Existente (Alumno)',
-          fechaIso: new Date().toISOString(),
-          fechaLegible: new Date().toLocaleDateString('es-ES', {
-            year: 'numeric',
-            month: 'long',
-            day: 'numeric',
-          }),
-          tamanoBytes: bytes.byteLength,
-        },
-      };
+    const nombreArchivo = `certificado-${nombre
+      .toLowerCase()
+      .replace(/\s+/g, '-')}.pdf`;
+    doc.save(nombreArchivo);
 
-      vibrarConfirmacion();
-      setCertificadoListo(certificadoExistente);
-    } catch (err) {
-      setError(`No se pudo leer el archivo seleccionado: ${err.message}`);
-    }
+    onCertificadoGenerado({
+      id,
+      institucion,
+      nombre,
+      curso,
+      urlOrigen,
+      fecha,
+      sha256: finalSha256,
+      verifyUrl,
+      qrDataUrl,
+      pdfDataUri: doc.output('datauristring'),
+      nombreArchivo,
+    });
   }
 
   return (
-    <section className="card" aria-labelledby="titulo-formulario">
-      <h2 id="titulo-formulario">
-        <span aria-hidden="true">📄</span> Gestión de Certificado
-      </h2>
+    <section className="card-screen">
+      <h2>📄 {t.title}</h2>
       <p>
-        Entidad vinculada: <strong>{sesion.institucion}</strong>. Elige si
-        deseas emitir un diploma nuevo o blindar uno que ya obtuviste.
+        {t.linkedEntity} <strong>{sesion?.institucion}</strong>. {t.subtitle}
       </p>
 
-      {/* Selector de modalidad (Institución vs Alumno) */}
-      <div
-        className="a11y-toolbar"
-        role="group"
-        aria-label="Modalidad de certificación"
-      >
+      <div style={{ display: 'flex', gap: '8px', marginBottom: '12px' }}>
         <button
           type="button"
-          className="btn-a11y"
-          aria-pressed={modoOperacion === 'emitir'}
-          onClick={() => {
-            setModoOperacion('emitir');
-            setCertificadoListo(null);
-            setError('');
-          }}
+          className={modo === 'nuevo' ? 'btn-primary' : 'btn-compact'}
+          onClick={() => setModo('nuevo')}
         >
-          🏛️ Emitir Nuevo
+          🏛️ {t.modeNew}
         </button>
         <button
           type="button"
-          className="btn-a11y"
-          aria-pressed={modoOperacion === 'blindar'}
-          onClick={() => {
-            setModoOperacion('blindar');
-            setCertificadoListo(null);
-            setError('');
-          }}
+          className={modo === 'existente' ? 'btn-primary' : 'btn-compact'}
+          onClick={() => setModo('existente')}
         >
-          🎓 Blindar Existente
+          🎓 {t.modeExisting}
         </button>
       </div>
 
-      {error && (
-        <div className="alert-error" role="alert">
-          <span className="alert-icon" aria-hidden="true">
-            ⚠️
-          </span>
-          <span>{error}</span>
-        </div>
-      )}
-
-      <form onSubmit={manejarProcesamiento} noValidate className="field-group">
-        <div className="field-group">
-          <label htmlFor="campo-nombre">👤 Nombre completo del alumno</label>
+      <form onSubmit={generarCertificado} className="form-stack">
+        <label>
+          <strong>👤 {t.studentLabel}</strong>
           <input
-            id="campo-nombre"
             type="text"
-            autoComplete="name"
-            placeholder="Ej. Julieta Fernanda Eyzaguirre"
+            required
+            placeholder={t.studentPlaceholder}
             value={nombre}
             onChange={(e) => setNombre(e.target.value)}
           />
-        </div>
+        </label>
 
-        <div className="field-group">
-          <label htmlFor="campo-curso">🎓 Título del curso o certificación</label>
+        <label>
+          <strong>🎓 {t.courseLabel}</strong>
           <input
-            id="campo-curso"
             type="text"
-            placeholder="Ej. Ciberseguridad y Desarrollo Blockchain"
+            required
+            placeholder={t.coursePlaceholder}
             value={curso}
             onChange={(e) => setCurso(e.target.value)}
           />
-        </div>
+        </label>
 
-        {modoOperacion === 'blindar' && (
-          <div className="field-group">
-            <label htmlFor="campo-archivo">
-              📎 Sube tu certificado original (PDF, PNG o JPG)
-            </label>
-            <input
-              id="campo-archivo"
-              type="file"
-              accept=".pdf,image/png,image/jpeg"
-              onChange={manejarSeleccionArchivo}
-            />
-          </div>
-        )}
-
-        <div className="field-group">
-          <label htmlFor="campo-url-origen">
-            🔗{' '}
-            {modoOperacion === 'blindar'
-              ? 'Link oficial del certificado (Obligatorio)'
-              : 'Link de respaldo académico (Opcional)'}
-          </label>
+        <label>
+          <strong>🔗 {t.linkLabel}</strong>
           <input
-            id="campo-url-origen"
             type="url"
-            placeholder="https://www.udemy.com/certificate/UC-..."
+            placeholder={t.linkPlaceholder}
             value={urlOrigen}
             onChange={(e) => setUrlOrigen(e.target.value)}
           />
-        </div>
+        </label>
 
         <button type="submit" className="btn-primary">
-          {modoOperacion === 'emitir'
-            ? '📥 Generar y Descargar PDF Oficial'
-            : '🛡️ Calcular Huella Digital de mi Título'}
+          📥 {t.submitBtn}
         </button>
       </form>
-
-      {certificadoListo && (
-        <div className="alert-success" aria-live="polite">
-          <span className="alert-icon" aria-hidden="true">
-            ✅
-          </span>
-          <div>
-            <strong>
-              {modoOperacion === 'emitir'
-                ? '¡Diploma PDF generado!'
-                : '¡Archivo original leído con éxito!'}
-            </strong>
-            <br />
-            Archivo: {certificadoListo.fileName} (
-            {(certificadoListo.metadata.tamanoBytes / 1024).toFixed(1)} KB).
-          </div>
-        </div>
-      )}
-
-      {certificadoListo && (
-        <>
-          {modoOperacion === 'emitir' && (
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() =>
-                descargarBlobPDF(
-                  certificadoListo.blob,
-                  certificadoListo.fileName
-                )
-              }
-            >
-              🔄 Volver a descargar PDF
-            </button>
-          )}
-
-          <button
-            type="button"
-            className="btn-primary"
-            onClick={() => onCertificadoGenerado(certificadoListo)}
-          >
-            🔐 Continuar a Hash SHA-256, QR y Solana →
-          </button>
-        </>
-      )}
     </section>
   );
 }

@@ -1,174 +1,110 @@
 import { useState } from 'react';
+import { translations } from '../i18n/translations';
 
-const PLATAFORMAS_DEMO = [
-  'Coursera',
-  'Platzi',
-  'Udemy',
-  'Domestika',
-  'Universidad / Instituto',
-  'Empresa Certificadora',
-];
+export default function LoginScreen({ lang = 'es', onLogin }) {
+  const t = (translations[lang] || translations.es).login;
+  const [institucion, setInstitucion] = useState('Coursera');
+  const [correo, setCorreo] = useState('admin@institucion.org');
+  const [password, setPassword] = useState('1234');
+  const [verPass, setVerPass] = useState(false);
 
-export default function LoginScreen({ onLogin }) {
-  const [plataforma, setPlataforma] = useState('Coursera');
-  const [otraEmpresa, setOtraEmpresa] = useState('');
-  const [usuario, setUsuario] = useState('');
-  const [clave, setClave] = useState('');
-  const [mostrarClave, setMostrarClave] = useState(false);
-  const [error, setError] = useState('');
-
-  const esOtra =
-    plataforma === 'Universidad / Instituto' ||
-    plataforma === 'Empresa Certificadora';
-
-  const nombreInstitucionFinal = esOtra
-    ? otraEmpresa.trim() || plataforma
-    : plataforma;
-
-  function vibrarAviso() {
-    if (typeof navigator !== 'undefined' && navigator.vibrate) {
-      navigator.vibrate(120);
-    }
-  }
+  const demoLabels = {
+    es: '🚀 Probar Demo Instantánea (Sin crear cuenta)',
+    en: '🚀 Try Instant Demo (No account needed)',
+    pt: '🚀 Testar Demo Instantânea (Sem criar conta)',
+    it: '🚀 Prova Demo Istantanea (Senza account)',
+    fr: '🚀 Essayer la Démo Instantanée (Sans compte)',
+    de: '🚀 Sofort-Demo Testen (Ohne Konto)',
+  };
 
   function manejarEnvio(e) {
     e.preventDefault();
-    const usuarioLimpio = usuario.trim();
-
-    if (!usuarioLimpio) {
-      setError('Por favor, escribe tu correo o nombre de usuario emisor.');
-      return;
-    }
-    if (clave.trim().length < 4) {
-      setError('La contraseña debe tener al menos 4 caracteres.');
-      return;
-    }
-
-    setError('');
-    vibrarAviso();
-    onLogin({
-      usuario: usuarioLimpio,
-      institucion: nombreInstitucionFinal,
-    });
+    if (password.trim().length < 4) return;
+    onLogin({ institucion, correo });
   }
 
-  function accesoDemo() {
-    setError('');
-    vibrarAviso();
+  function entrarModoDemo() {
     onLogin({
-      usuario: `certificaciones@${nombreInstitucionFinal
-        .toLowerCase()
-        .replace(/[^a-z0-9]/g, '')}.org`,
-      institucion: nombreInstitucionFinal,
+      institucion: 'CertiChain Global Academy (Demo)',
+      correo: 'demo@certichain.jufeyzar.cl',
     });
   }
 
   return (
-    <section className="card" aria-labelledby="titulo-login">
-      <h2 id="titulo-login">
-        <span aria-hidden="true">🏛️</span> Acceso Emisor
-      </h2>
-      <p>
-        Selecciona la plataforma E-learning o institución que emitirá y
-        respaldará el certificado en Solana.
-      </p>
+    <section className="card-screen">
+      <h2>🏛️ {t.title}</h2>
+      <p>{t.subtitle}</p>
 
-      <div className="alert-visual-info">
-        <span className="alert-icon" aria-hidden="true">
-          ♿
-        </span>
-        <div>
-          <strong>App 100% Inclusiva:</strong> Usa los botones superiores para
-          activar <strong>Vista Baja Visión</strong> o{' '}
-          <strong>Escuchar Pantalla</strong>. Todas las alertas son visuales.
-        </div>
+      <div className="info-box-inclusive">
+        ♿ <strong>{t.a11yNote}</strong>
       </div>
 
-      {error && (
-        <div className="alert-error" role="alert">
-          <span className="alert-icon" aria-hidden="true">
-            ⚠️
-          </span>
-          <span>{error}</span>
-        </div>
-      )}
+      {/* Acceso directo de 1 clic para jueces y usuarios sin cuenta */}
+      <button
+        type="button"
+        className="btn-primary"
+        onClick={entrarModoDemo}
+        style={{
+          marginBottom: '14px',
+          backgroundColor: '#0f766e',
+          borderColor: '#0f766e',
+        }}
+      >
+        {demoLabels[lang] || demoLabels.es}
+      </button>
 
-      <form onSubmit={manejarEnvio} noValidate className="field-group">
-        <div className="field-group">
-          <label htmlFor="campo-plataforma">
-            Plataforma E-learning o Institución
-          </label>
+      <form onSubmit={manejarEnvio} className="form-stack">
+        <label>
+          <strong>{t.platformLabel}</strong>
           <select
-            id="campo-plataforma"
-            value={plataforma}
-            onChange={(e) => setPlataforma(e.target.value)}
+            value={institucion}
+            onChange={(e) => setInstitucion(e.target.value)}
           >
-            {PLATAFORMAS_DEMO.map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
+            <option value="Coursera">Coursera</option>
+            <option value="Udemy">Udemy</option>
+            <option value="edX">edX</option>
+            <option value="Platzi">Platzi</option>
+            <option value="Empresa Certificadora">Empresa Certificadora</option>
+            <option value="Universidad / Instituto">Universidad / Instituto</option>
           </select>
-        </div>
+        </label>
 
-        {esOtra && (
-          <div className="field-group">
-            <label htmlFor="campo-otra-empresa">
-              Nombre de la institución o empresa
-            </label>
-            <input
-              id="campo-otra-empresa"
-              type="text"
-              placeholder="Ej. Academia Tecnológica Chile"
-              value={otraEmpresa}
-              onChange={(e) => setOtraEmpresa(e.target.value)}
-            />
-          </div>
-        )}
-
-        <div className="field-group">
-          <label htmlFor="campo-usuario">Correo institucional</label>
+        <label>
+          <strong>{t.emailLabel}</strong>
           <input
-            id="campo-usuario"
-            type="text"
-            inputMode="email"
-            autoComplete="username"
-            placeholder="admin@institucion.org"
-            value={usuario}
-            onChange={(e) => setUsuario(e.target.value)}
+            type="email"
+            required
+            placeholder={t.emailPlaceholder}
+            value={correo}
+            onChange={(e) => setCorreo(e.target.value)}
           />
-        </div>
+        </label>
 
-        <div className="field-group">
-          <label htmlFor="campo-clave">Contraseña</label>
-          <div className="password-row">
+        <label>
+          <strong>{t.passLabel}</strong>
+          <div style={{ display: 'flex', gap: '8px' }}>
             <input
-              id="campo-clave"
-              type={mostrarClave ? 'text' : 'password'}
-              autoComplete="current-password"
-              placeholder="Mínimo 4 caracteres"
-              value={clave}
-              onChange={(e) => setClave(e.target.value)}
+              type={verPass ? 'text' : 'password'}
+              required
+              minLength={4}
+              placeholder={t.passPlaceholder}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
             />
             <button
               type="button"
               className="btn-compact"
-              onClick={() => setMostrarClave((prev) => !prev)}
-              aria-pressed={mostrarClave}
+              onClick={() => setVerPass((v) => !v)}
             >
-              {mostrarClave ? '🙈 Ocultar' : '👁️ Ver'}
+              👁️ {verPass ? t.hidePass : t.showPass}
             </button>
           </div>
-        </div>
+        </label>
 
         <button type="submit" className="btn-primary">
-          ✅ Entrar como {nombreInstitucionFinal}
+          ✅ {t.submitBtn} {institucion}
         </button>
       </form>
-
-      <button type="button" className="btn-secondary" onClick={accesoDemo}>
-        ⚡ Acceso Demo Rápido ({nombreInstitucionFinal})
-      </button>
     </section>
   );
 }
