@@ -13,7 +13,7 @@
 - **⛓️ Blockchain Network:** Solana Devnet
 - **📜 Anchor Smart Contract (Program ID):** `AKek7YuRXXdjdMsmGe1WRLJUwnzETvhE3sjx3iYypQDr`
 - **🔍 Solana Explorer (Devnet):** [View Deployed Program](https://explorer.solana.com/address/AKek7YuRXXdjdMsmGe1WRLJUwnzETvhE3sjx3iYypQDr?cluster=devnet)
-- **🎥 Demo Video (Under 3 Minutes):** `[https://youtu.be/uqvS5DhNKCw]`
+- **🎥 Demo Video (Under 3 Minutes):**[https://youtu.be/uqvS5DhNKCw]
 
 ---
 
