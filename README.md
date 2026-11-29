@@ -13,7 +13,7 @@
 - **⛓️ Blockchain Network:** Solana Devnet
 - **📜 Anchor Smart Contract (Program ID):** `AKek7YuRXXdjdMsmGe1WRLJUwnzETvhE3sjx3iYypQDr`
 - **🔍 Solana Explorer (Devnet):** [View Deployed Program](https://explorer.solana.com/address/AKek7YuRXXdjdMsmGe1WRLJUwnzETvhE3sjx3iYypQDr?cluster=devnet)
-- **🎥 Demo Video (Under 3 Minutes):** `[INSERT_YOUR_YOUTUBE_OR_LOOM_LINK_HERE]`
+- **🎥 Demo Video (Under 3 Minutes):** `[https://youtu.be/uqvS5DhNKCw]`
 
 ---
 
@@ -40,7 +40,7 @@
 
 ---
 
-## 🧪 How to Test the Live Demo in 60 Seconds
+## 🧪 How to Test the Live Demo in 120 Seconds
 
 1. Open **[https://certichain.jufeyzar.cl/](https://certichain.jufeyzar.cl/)**.
 2. Switch the top language selector to **🇺🇸 EN** (or any of the 6 supported languages).
